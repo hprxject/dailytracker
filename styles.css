@@ -823,6 +823,25 @@ html, body {
   font-size: 12px;
 }
 
+.cloud-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cloud-box-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cloud-box-actions button {
+  flex: 1;
+}
+
 .toast {
   position: fixed;
   bottom: calc(var(--nav-h) + 16px);

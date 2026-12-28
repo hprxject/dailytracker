@@ -1,3 +1,51 @@
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged
+} from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  getFirestore,
+  doc,
+  setDoc,
+  onSnapshot,
+  serverTimestamp
+} from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js';
+
+const firebaseConfig = {
+  apiKey: 'AIzaSyCDeaSHQTRZXpCX9xmEa2ae0nT6ug_p_3c',
+  authDomain: 'daily-tracker-4d749.firebaseapp.com',
+  projectId: 'daily-tracker-4d749',
+  storageBucket: 'daily-tracker-4d749.firebasestorage.app',
+  messagingSenderId: '221448539227',
+  appId: '1:221448539227:web:121a8569b1017a44a9837e'
+};
+
+let auth = null;
+let db = null;
+let currentUser = null;
+let unsubscribeCloud = null;
+let syncTimer = null;
+
+try {
+  const fbApp = initializeApp(firebaseConfig);
+  auth = getAuth(fbApp);
+  try {
+    db = initializeFirestore(fbApp, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+    });
+  } catch {
+    db = getFirestore(fbApp);
+  }
+} catch (e) {
+  console.warn('Firebase init fallback ke mode lokal:', e);
+}
+
 const STORAGE_KEY = 'habit_mood_tracker_v1';
 
 const DEFAULT_HABITS = [
@@ -64,13 +112,43 @@ function getDayData(key) {
   return state.days[key] || { checks: {}, mood: null, journal: '' };
 }
 
-function saveState() {
+function setSaveStatus(text) {
+  const el = document.getElementById('save-indicator');
+  if (el) {
+    el.textContent = text;
+    el.style.opacity = '1';
+  }
+}
+
+function scheduleCloudSync() {
+  if (!db || !currentUser) return;
+  setSaveStatus('Menyimpan...');
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(async () => {
+    try {
+      const ref = doc(db, 'users', currentUser.uid);
+      await setDoc(ref, {
+        theme: state.theme,
+        habits: state.habits,
+        days: state.days,
+        recaps: state.recaps,
+        updatedAt: serverTimestamp()
+      });
+      setSaveStatus('Tersimpan · Cloud');
+    } catch (e) {
+      console.warn('Cloud sync tertunda:', e);
+      setSaveStatus('Offline · Lokal');
+    }
+  }, 450);
+}
+
+function saveState(skipCloud = false) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    const el = document.getElementById('save-indicator');
-    if (el) {
-      el.textContent = 'Tersimpan';
-      el.style.opacity = '1';
+    if (!skipCloud && currentUser) {
+      scheduleCloudSync();
+    } else {
+      setSaveStatus(currentUser ? 'Tersimpan · Cloud' : 'Tersimpan · Lokal');
     }
   } catch (e) {
     showToast('Gagal menyimpan data lokal');
@@ -668,6 +746,95 @@ document.getElementById('install-pwa-btn').addEventListener('click', async () =>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+// --- Firebase Auth & Real-time Sync ---
+function updateCloudUI(user) {
+  const titleEl = document.getElementById('cloud-status-title');
+  const descEl = document.getElementById('cloud-status-desc');
+  const loginBtn = document.getElementById('google-login-btn');
+  const logoutBtn = document.getElementById('google-logout-btn');
+
+  if (user) {
+    titleEl.textContent = user.displayName || 'Akun Terhubung';
+    descEl.textContent = `Sinkronisasi aktif (${user.email})`;
+    loginBtn.hidden = true;
+    logoutBtn.hidden = false;
+    setSaveStatus('Tersimpan · Cloud');
+  } else {
+    titleEl.textContent = 'Sinkronisasi Cloud';
+    descEl.textContent = 'Masuk dengan Google agar data HP & PC otomatis sama.';
+    loginBtn.hidden = false;
+    logoutBtn.hidden = true;
+    setSaveStatus('Tersimpan · Lokal');
+  }
+}
+
+if (auth && db) {
+  document.getElementById('google-login-btn').addEventListener('click', async () => {
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+      showToast('Login berhasil, menyinkronkan data...');
+    } catch (e) {
+      console.error('Login gagal:', e);
+      showToast('Login dibatalkan atau gagal');
+    }
+  });
+
+  document.getElementById('google-logout-btn').addEventListener('click', async () => {
+    try {
+      await signOut(auth);
+      showToast('Berhasil keluar dari akun');
+    } catch {
+      showToast('Gagal keluar');
+    }
+  });
+
+  onAuthStateChanged(auth, (user) => {
+    currentUser = user;
+    updateCloudUI(user);
+
+    if (unsubscribeCloud) {
+      unsubscribeCloud();
+      unsubscribeCloud = null;
+    }
+
+    if (!user) return;
+
+    const userDocRef = doc(db, 'users', user.uid);
+    unsubscribeCloud = onSnapshot(userDocRef, async (snap) => {
+      if (!snap.exists()) {
+        // First time login: upload local state to cloud
+        await setDoc(userDocRef, {
+          theme: state.theme,
+          habits: state.habits,
+          days: state.days,
+          recaps: state.recaps,
+          updatedAt: serverTimestamp()
+        });
+        setSaveStatus('Tersimpan · Cloud');
+        return;
+      }
+
+      if (snap.metadata.hasPendingWrites) return;
+
+      const cloud = snap.data();
+      state = {
+        theme: cloud.theme || state.theme,
+        habits: Array.isArray(cloud.habits) && cloud.habits.length ? cloud.habits : state.habits,
+        days: cloud.days || {},
+        recaps: cloud.recaps || {}
+      };
+      saveState(true);
+      applyTheme();
+      renderAll();
+      setSaveStatus('Tersimpan · Cloud');
+    }, (err) => {
+      console.warn('Firestore listener error:', err);
+      setSaveStatus('Offline · Lokal');
+    });
   });
 }
 

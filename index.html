@@ -228,7 +228,20 @@
         <button class="icon-btn" data-close="settings-modal" aria-label="Tutup">✕</button>
       </div>
       <div class="settings-body">
-        <p class="muted-text">Data Anda tersimpan otomatis di browser perangkat ini. Gunakan export secara berkala untuk backup atau pindah HP.</p>
+        <div class="cloud-box">
+          <div class="cloud-box-head">
+            <div>
+              <strong id="cloud-status-title">Sinkronisasi Cloud</strong>
+              <p id="cloud-status-desc" class="muted-text">Masuk dengan Google agar data HP &amp; PC otomatis sama.</p>
+            </div>
+          </div>
+          <div class="cloud-box-actions">
+            <button id="google-login-btn" class="primary-btn" type="button">Login dengan Google</button>
+            <button id="google-logout-btn" class="secondary-btn" type="button" hidden>Keluar Akun</button>
+          </div>
+        </div>
+        <hr class="divider" />
+        <p class="muted-text">Data Anda juga tersimpan lokal di browser ini. Gunakan export secara berkala untuk backup.</p>
         <div class="settings-actions">
           <button id="export-json-btn" class="secondary-btn" type="button">Export Backup (JSON)</button>
           <button id="export-csv-btn" class="secondary-btn" type="button">Export Bulan Ini (CSV)</button>
